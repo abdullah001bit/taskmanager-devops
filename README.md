@@ -6,6 +6,10 @@ GitOps with Argo CD, monitoring, and a practised failure and recovery on Azure K
 It is a personal learning project. The app is simple on purpose, so the focus stays on how it
 is built, deployed and operated.
 
+> **The Azure environment no longer runs.** It was deleted on 2026-12-22 to save cost, after the
+> tests below. [Terraform can build it again](#rebuild-the-azure-environment), and the app runs
+> locally with `make up`.
+
 ![The app running on AKS](docs/screenshots/01-app-running.png)
 
 | Part           | Technology                                                    |
@@ -51,7 +55,8 @@ flowchart LR
 1. [`ci.yaml`](.github/workflows/ci.yaml) runs the unit tests against a real PostgreSQL, scans
    the code, configuration and images, and installs the Helm chart on a kind cluster.
 2. [`release.yaml`](.github/workflows/release.yaml) signs in to Azure with OIDC, pushes the images
-   and commits the new tag to `deploy/envs/dev.yaml`. Argo CD does the rest.
+   and commits the new tag to `deploy/envs/dev.yaml`. Argo CD does the rest. It ran after every
+   successful CI run while Azure was up, and is started by hand now.
 3. [`promote.yaml`](.github/workflows/promote.yaml) copies the tag from dev to prod. Prod waits for
    a manual sync, so it can also be rolled back.
 
@@ -93,6 +98,32 @@ ended the outage. A second drill deleted all tasks and restored them from a back
 [postmortem](docs/postmortem-2026-12-22.md).
 
 ![The alert is firing](docs/screenshots/12-alert-firing.png)
+
+**Clean-up.** `terraform destroy` removed the same 25 resources.
+
+![End of terraform destroy](docs/screenshots/14-terraform-destroy.png)
+
+## Rebuild the Azure environment
+
+You need a subscription with 4 free vCPUs for `Standard_D2as_v4`. Two nodes, a load balancer and a
+registry cost about $0.31 per hour. Run this in Azure Cloud Shell:
+
+```sh
+./scripts/bootstrap-state.sh                 # storage for the Terraform state
+export TF_VAR_subscription_id=$(az account show --query id -o tsv)
+terraform -chdir=infra/terraform apply
+./scripts/bootstrap-cluster.sh <key-file>    # Argo CD, which installs the rest
+```
+
+1. Set `github_subject` in [`variables.tf`](infra/terraform/variables.tf) and the repository address in
+   `deploy/argocd` to your own repository.
+2. Add a read-only deploy key to the repository. Its private half is the `<key-file>`.
+3. Add the repository variables `ACR_LOGIN_SERVER`, `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` from the
+   Terraform outputs.
+4. Run the workflows "Release to dev" and "Promote dev to prod", then sync prod in Argo CD.
+
+Delete everything with `terraform -chdir=infra/terraform destroy`, then delete the resource group
+`rg-taskmanager-tfstate`.
 
 ## Technical decisions
 

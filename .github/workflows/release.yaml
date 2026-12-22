@@ -1,11 +1,9 @@
 name: Release to dev
 
-# Runs after CI has passed on main. Argo CD deploys the new tag from Git.
+# Started by hand, because the Azure environment is deleted when it is not in use. While it ran,
+# this workflow also started by itself after every successful CI run on main.
+# Argo CD deploys the new tag from Git.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -22,15 +20,12 @@ jobs:
   release:
     name: Push images and update dev
     # Skipped while no Azure environment exists, because the repository variables are empty then.
-    if: >-
-      vars.ACR_LOGIN_SERVER != '' && (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: vars.ACR_LOGIN_SERVER != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
       - name: Skip commits that do not change the images
         id: changes
