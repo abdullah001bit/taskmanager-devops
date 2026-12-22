@@ -1,0 +1,71 @@
+// Usage: node capture.mjs <name>...   Saves /work/shots/<name>.png at 1920x1080.
+import { chromium } from 'playwright'
+
+const { APP_URL, ARGOCD_PASSWORD, GRAFANA_PASSWORD } = process.env
+const ARGOCD = 'https://argocd-server.argocd'
+const GRAFANA = 'http://monitoring-grafana.monitoring'
+
+async function argocd(page, path) {
+  await page.goto(`${ARGOCD}/login`)
+  await page.locator('input[name="username"]').fill('admin')
+  await page.locator('input[name="password"]').fill(ARGOCD_PASSWORD)
+  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.waitForURL(/applications/)
+  await page.goto(`${ARGOCD}${path}`)
+}
+
+async function grafana(page, path) {
+  const response = await page.request.post(`${GRAFANA}/login`, {
+    data: { user: 'admin', password: GRAFANA_PASSWORD },
+  })
+  if (!response.ok()) throw new Error(`Grafana login failed: ${response.status()}`)
+  await page.goto(`${GRAFANA}${path}`)
+}
+
+const shots = {
+  '01-app-running': (page) => page.goto(APP_URL),
+  '08-argocd-apps': (page) => argocd(page, '/applications?view=tiles&search=taskmanager'),
+  '09-argocd-rollback': async (page) => {
+    await argocd(page, '/applications/argocd/taskmanager-prod')
+    await page.getByRole('button', { name: /history and rollback/i }).click()
+  },
+  '10-grafana-dashboard': (page) =>
+    grafana(page, '/d/taskmanager/task-manager?var-namespace=prod&from=now-20m&to=now&kiosk'),
+  '11-loki-logs': (page) =>
+    grafana(
+      page,
+      '/explore?schemaVersion=1&orgId=1&panes=' +
+        encodeURIComponent(
+          JSON.stringify({
+            a: {
+              datasource: 'loki',
+              queries: [
+                { refId: 'A', datasource: { type: 'loki', uid: 'loki' }, expr: '{namespace="prod", container="backend"} | json' },
+              ],
+              range: { from: 'now-15m', to: 'now' },
+            },
+          }),
+        ),
+    ),
+  '12-alert-firing': (page) => grafana(page, '/alerting/list?search=state:firing%20TaskManager'),
+}
+
+const browser = await chromium.launch()
+for (const name of process.argv.slice(2)) {
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1080 },
+    ignoreHTTPSErrors: true,
+  })
+  const page = await context.newPage()
+  try {
+    await shots[name](page)
+    await page.waitForTimeout(8000)
+    await page.screenshot({ path: `/work/shots/${name}.png` })
+    console.log(`${name}: saved`)
+  } catch (error) {
+    await page.screenshot({ path: `/work/shots/${name}-failed.png` })
+    console.log(`${name}: ${error.message}`)
+  }
+  await context.close()
+}
+await browser.close()

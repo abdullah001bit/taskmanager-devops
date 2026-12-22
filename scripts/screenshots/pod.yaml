@@ -1,0 +1,25 @@
+# A browser inside the cluster, so Argo CD and Grafana never need a public address.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: browser
+  namespace: tools
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: playwright
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      command: [sleep, infinity]
+      workingDir: /work
+      env:
+        - { name: APP_URL, value: "http://taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com" }
+      envFrom:
+        - secretRef: { name: ui-logins }
+      resources:
+        requests: { cpu: 100m, memory: 512Mi }
+        limits: { memory: 2Gi }
+      volumeMounts:
+        - { name: work, mountPath: /work }
+  volumes:
+    - name: work
+      emptyDir: {}

@@ -1,0 +1,28 @@
+# kubectl create configmap load-test -n tools --from-file=scripts/load-test/load.js
+# kubectl apply -f scripts/load-test/job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: load-test
+  namespace: tools
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: k6
+          image: grafana/k6:2.4.0
+          args: [run, --quiet, /scripts/load.js]
+          env:
+            - { name: BASE_URL, value: "http://traefik.traefik" }
+            - { name: HOST_HEADER, value: taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts }
+      volumes:
+        - name: scripts
+          configMap: { name: load-test }
