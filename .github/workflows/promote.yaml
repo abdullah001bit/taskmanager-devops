@@ -1,0 +1,28 @@
+name: Promote dev to prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  promote:
+    name: Copy the dev tag to prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - run: |
+          tag=$(sed -n 's/^  tag: "\(.*\)"$/\1/p' deploy/envs/dev.yaml)
+          sed -i "s/^  tag: .*/  tag: \"$tag\"/" deploy/envs/prod.yaml
+          git diff --quiet && { echo "prod already uses $tag"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Promote $tag to prod"
+          git push origin main

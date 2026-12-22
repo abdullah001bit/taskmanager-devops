@@ -1,0 +1,79 @@
+name: Release to dev
+
+# Runs after CI has passed on main. Argo CD deploys the new tag from Git.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+
+env:
+  REGISTRY: ${{ vars.ACR_LOGIN_SERVER }}
+
+jobs:
+  release:
+    name: Push images and update dev
+    # Skipped while no Azure environment exists, because the repository variables are empty then.
+    if: >-
+      vars.ACR_LOGIN_SERVER != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - name: Skip commits that do not change the images
+        id: changes
+        run: |
+          current=$(sed -n 's/^  tag: "\(.*\)"$/\1/p' deploy/envs/dev.yaml)
+          if git cat-file -e "$current^{commit}" 2>/dev/null &&
+            git diff --quiet "$current" HEAD -- backend frontend; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Sign in to Azure with OIDC
+        if: steps.changes.outputs.build == 'true'
+        uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Build, scan and push
+        if: steps.changes.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.changes.outputs.tag }}
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          az acr login --name "${REGISTRY%%.*}"
+          for part in backend frontend; do
+            image="$REGISTRY/taskmanager-$part:$TAG"
+            docker build --build-arg "APP_VERSION=$TAG" --tag "$image" "$part"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+              image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done
+          docker push "$REGISTRY/taskmanager-backend:$TAG"
+          docker push "$REGISTRY/taskmanager-frontend:$TAG"
+      - name: Point dev at the new tag
+        if: steps.changes.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.changes.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          sed -i "s/^  tag: .*/  tag: \"$TAG\"/" deploy/envs/dev.yaml
+          git commit -am "Deploy $TAG to dev"
+          git push origin main
