@@ -2,6 +2,9 @@
 image:
   tag: "0000000"
 
+ingress:
+  host: taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com
+
 backend:
   replicas: 2
   autoscaling:

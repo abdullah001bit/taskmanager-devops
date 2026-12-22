@@ -11,6 +11,10 @@ spec:
     targetRevision: 43.3.1
     helm:
       valuesObject:
+        service:
+          annotations:
+            # Free Azure name: taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com
+            service.beta.kubernetes.io/azure-dns-label-name: taskmanager-l4az3d
         resources:
           requests: { cpu: 50m, memory: 64Mi }
           limits: { memory: 256Mi }
