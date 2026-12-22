@@ -1,6 +1,6 @@
 # Updated by the release workflow after every successful build of main.
 image:
-  tag: "0000000"
+  tag: "e23aa8e910d8"
 
 ingress:
   host: dev.taskmanager.internal
