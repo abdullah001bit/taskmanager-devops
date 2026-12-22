@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 const { APP_URL, ARGOCD_PASSWORD, GRAFANA_PASSWORD } = process.env
 const ARGOCD = 'https://argocd-server.argocd'
 const GRAFANA = 'http://monitoring-grafana.monitoring'
+const ALERTMANAGER = 'http://monitoring-alertmanager.monitoring:9093'
 
 // One readable line per request instead of the raw JSON.
 const LOG_QUERY =
@@ -53,7 +54,8 @@ const shots = {
     ),
   '13-hpa-scaling': (page) =>
     grafana(page, '/d/taskmanager/task-manager?var-namespace=prod&from=now-15m&to=now&kiosk&viewPanel=6'),
-  '12-alert-firing': (page) => grafana(page, '/alerting/list?search=state:firing%20TaskManager'),
+  '12-alert-firing': (page) =>
+    page.goto(`${ALERTMANAGER}/#/alerts?filter=${encodeURIComponent('{alertname=~"TaskManager.*"}')}`),
 }
 
 const browser = await chromium.launch()
