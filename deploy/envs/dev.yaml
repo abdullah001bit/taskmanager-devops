@@ -1,0 +1,6 @@
+# Updated by the release workflow after every successful build of main.
+image:
+  tag: "0000000"
+
+ingress:
+  host: dev.taskmanager.internal
