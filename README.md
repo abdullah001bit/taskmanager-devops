@@ -57,6 +57,43 @@ flowchart LR
 
 The full diagram and the limits of the subscription are in [docs/architecture.md](docs/architecture.md).
 
+## The run on Azure
+
+The environment ran on 2026-12-22. The screenshots come from that run, with IDs, addresses and
+account names covered.
+
+**Infrastructure.** Terraform created 25 resources: the cluster, registry, Key Vault, network,
+identities, role assignments and a budget alert.
+
+![End of terraform apply](docs/screenshots/04-terraform-apply.png)
+![The resource group in the Azure portal](docs/screenshots/05-azure-resources.png)
+![The running AKS cluster](docs/screenshots/06-aks-overview.png)
+![All pods running](docs/screenshots/07-kubectl-pods.png)
+
+**Pipeline and scans.** Every push runs the full pipeline.
+
+![All CI jobs passed](docs/screenshots/02-ci-pipeline.png)
+![Gitleaks and Trivy results](docs/screenshots/03-security-scan.png)
+
+**GitOps.** Version 2 went to dev, then prod. Prod was then rolled back to version 1.
+
+![dev and prod are synced and healthy](docs/screenshots/08-argocd-apps.png)
+![Deployment history after the rollback](docs/screenshots/09-argocd-rollback.png)
+
+**Load and scaling.** A 15-minute [k6 test](scripts/load-test/load.js) with up to 40 users sent 41,242
+requests. None failed, although version 2 was deployed in the middle of it. The 95th percentile was 53 ms,
+and the autoscaler went from 2 to 4 backend pods.
+
+![Dashboard during the load test](docs/screenshots/10-grafana-dashboard.png)
+![The autoscaler adds pods](docs/screenshots/13-hpa-scaling.png)
+![Request logs in Loki](docs/screenshots/11-loki-logs.png)
+
+**Failure and recovery.** Stopping the prod database raised an alert after 2 minutes, and a sync from Git
+ended the outage. A second drill deleted all tasks and restored them from a backup. The details are in the
+[postmortem](docs/postmortem-2026-12-22.md).
+
+![The alert is firing](docs/screenshots/12-alert-firing.png)
+
 ## Technical decisions
 
 | Decision | Why |
