@@ -86,9 +86,12 @@ jobs:
           fetch-depth: 0 # Gitleaks scans the whole history
           persist-credentials: false
       - name: Gitleaks
-        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact --verbose
+        run: >-
+          ./scripts/ci-report.sh "Gitleaks, whole history"
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact --verbose
       - name: Trivy config scan
         run: >-
+          ./scripts/ci-report.sh "Trivy, Terraform and Kubernetes config"
           docker run --rm -v "$PWD:/repo:ro" "$TRIVY_IMAGE"
           config --severity HIGH,CRITICAL --exit-code 1 /repo
       - name: Hadolint
@@ -135,7 +138,8 @@ jobs:
       - name: Trivy image scan
         run: |
           for image in backend frontend; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            ./scripts/ci-report.sh "Trivy, $image image" \
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
               image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
               "taskmanager-$image:local"
           done

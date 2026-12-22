@@ -11,10 +11,18 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: k6
           image: grafana/k6:2.4.0
           args: [run, --quiet, /scripts/load.js]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
           env:
             - { name: BASE_URL, value: "http://traefik.traefik" }
             - { name: HOST_HEADER, value: taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com }

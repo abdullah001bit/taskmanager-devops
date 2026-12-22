@@ -6,12 +6,22 @@ metadata:
   namespace: tools
 spec:
   automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    fsGroup: 1001
+    seccompProfile: { type: RuntimeDefault }
   containers:
     - name: playwright
       image: mcr.microsoft.com/playwright:v1.66.1-noble
       command: [sleep, infinity]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
       workingDir: /work
       env:
+        - { name: HOME, value: /work }
         - { name: APP_URL, value: "http://taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com" }
       envFrom:
         - secretRef: { name: ui-logins }
@@ -20,6 +30,9 @@ spec:
         limits: { memory: 2Gi }
       volumeMounts:
         - { name: work, mountPath: /work }
+        - { name: tmp, mountPath: /tmp }
   volumes:
     - name: work
+      emptyDir: {}
+    - name: tmp
       emptyDir: {}
