@@ -1,0 +1,96 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.9.2
+    helm:
+      valuesObject:
+        fullnameOverride: monitoring
+        # AKS runs the control plane, and Cilium replaces kube-proxy, so there is nothing to scrape.
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeEtcd: { enabled: false }
+        kubeProxy: { enabled: false }
+        prometheus:
+          prometheusSpec:
+            retention: 3d
+            scrapeInterval: 30s
+            # Use monitors and rules from every namespace, not only from this chart.
+            serviceMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            resources:
+              requests: { cpu: 100m, memory: 512Mi }
+              limits: { memory: 1536Mi }
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests: { cpu: 10m, memory: 32Mi }
+              limits: { memory: 128Mi }
+        prometheusOperator:
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 256Mi }
+        grafana:
+          # Created by scripts/bootstrap-cluster.sh with a random password.
+          admin:
+            existingSecret: grafana-admin
+            userKey: user
+            passwordKey: password
+          sidecar:
+            dashboards:
+              searchNamespace: ALL
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.monitoring:3100
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { memory: 512Mi }
+        additionalPrometheusRulesMap:
+          taskmanager:
+            groups:
+              - name: taskmanager
+                rules:
+                  - alert: TaskManagerBackendDown
+                    expr: kube_deployment_status_replicas_available{deployment="taskmanager-backend"} == 0
+                    for: 1m
+                    labels: { severity: critical }
+                    annotations:
+                      summary: No backend pod is ready in {{ $labels.namespace }}
+                      description: Users get errors. Check the pods, their logs and the database.
+                  - alert: TaskManagerHighErrorRate
+                    expr: |
+                      sum by (namespace) (rate(http_requests_total{status=~"5.."}[5m]))
+                        / sum by (namespace) (rate(http_requests_total[5m])) > 0.05
+                    for: 2m
+                    labels: { severity: warning }
+                    annotations:
+                      summary: More than 5% of requests fail in {{ $labels.namespace }}
+                  - alert: TaskManagerSlowRequests
+                    expr: |
+                      histogram_quantile(0.95,
+                        sum by (namespace, le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+                    for: 5m
+                    labels: { severity: warning }
+                    annotations:
+                      summary: The slowest 5% of requests take over 1 second in {{ $labels.namespace }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

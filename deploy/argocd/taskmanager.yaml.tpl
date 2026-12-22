@@ -18,6 +18,8 @@ spec:
       valuesObject:
         image:
           registry: ${REGISTRY}
+        metrics:
+          enabled: true
         keyVault:
           enabled: true
           name: ${KEY_VAULT}
@@ -29,5 +31,7 @@ spec:
     namespace: ${ENVIRONMENT}
   syncPolicy:
     ${SYNC_MODE}
+    retry:
+      limit: 10
     syncOptions:
       - CreateNamespace=true
