@@ -1,4 +1,6 @@
 // Usage: node capture.mjs <name>...   Saves /work/shots/<name>.png at 1920x1080.
+import { readFile } from 'node:fs/promises'
+
 import { chromium } from 'playwright'
 
 const { APP_URL, ARGOCD_PASSWORD, GRAFANA_PASSWORD } = process.env
@@ -27,7 +29,22 @@ async function grafana(page, path) {
   await page.goto(`${GRAFANA}${path}`)
 }
 
+// Replays a recorded terminal session (made with `script`) in xterm.js.
+async function terminal(page, recording) {
+  await page.setContent('<body style="margin:0;padding:16px;background:#000"><div id="terminal"></div>')
+  await page.addStyleTag({ path: 'node_modules/@xterm/xterm/css/xterm.css' })
+  await page.addScriptTag({ path: 'node_modules/@xterm/xterm/lib/xterm.js' })
+  const output = (await readFile(recording, 'utf8')).replace(/^Script (started|done).*\n?/gm, '')
+  await page.evaluate((text) => {
+    const view = new window.Terminal({ cols: 150, rows: 40, fontSize: 20, convertEol: true })
+    view.open(document.getElementById('terminal'))
+    view.write(text)
+  }, output)
+}
+
 const shots = {
+  '04-terraform-apply': (page) => terminal(page, 'recordings/apply.txt'),
+  '07-kubectl-pods': (page) => terminal(page, 'recordings/pods.txt'),
   '01-app-running': (page) => page.goto(APP_URL),
   '08-argocd-apps': (page) => argocd(page, '/applications?view=tiles&search=taskmanager'),
   '09-argocd-rollback': async (page) => {
