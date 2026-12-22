@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  HADOLINT_IMAGE: ghcr.io/hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+
+jobs:
+  backend:
+    name: Backend lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.7-alpine3.25
+        env:
+          POSTGRES_USER: tasks
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: tasks_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tasks -d tasks_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      APP_DB_NAME: tasks_test
+      APP_DB_PASSWORD: ci-only
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest --cov=app --cov-report=term --cov-fail-under=90
+      - name: Check that migrations match the models
+        run: alembic upgrade head && alembic check
+
+  frontend:
+    name: Frontend lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  security:
+    name: Secret and config scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Gitleaks scans the whole history
+          persist-credentials: false
+      - name: Gitleaks
+        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact --verbose
+      - name: Trivy config scan
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" "$TRIVY_IMAGE"
+          config --severity HIGH,CRITICAL --exit-code 1 /repo
+      - name: Hadolint
+        run: |
+          for file in backend/Dockerfile frontend/Dockerfile; do
+            docker run --rm -i "$HADOLINT_IMAGE" < "$file"
+          done
+
+  images:
+    name: Build, scan and smoke test images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [backend, frontend, security]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the stack
+        run: make up
+      - name: Smoke test
+        run: make smoke
+      - name: Check that the images do not run as root
+        run: |
+          for image in backend frontend; do
+            user=$(docker image inspect "taskmanager-$image:local" --format '{{.Config.User}}')
+            echo "$image runs as user $user"
+            [[ "$user" =~ ^[1-9][0-9]*$ ]]
+          done
+      - name: Trivy image scan
+        run: |
+          for image in backend frontend; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+              image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              "taskmanager-$image:local"
+          done
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
