@@ -1,0 +1,66 @@
+name: taskmanager
+
+x-backend-env: &backend-env
+  APP_DB_HOST: db
+  APP_DB_NAME: ${POSTGRES_DB}
+  APP_DB_USER: ${POSTGRES_USER}
+  APP_DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+services:
+  db:
+    image: postgres:18.7-alpine3.25
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      # PostgreSQL 18 images keep data in a versioned directory below this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: taskmanager-backend:local
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    image: taskmanager-backend:local
+    build: ./backend
+    environment: *backend-env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://localhost:8000/ready", timeout=3)
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  frontend:
+    image: taskmanager-frontend:local
+    build: ./frontend
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:
