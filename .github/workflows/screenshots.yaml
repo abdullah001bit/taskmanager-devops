@@ -26,6 +26,6 @@ jobs:
         run: |
           az acr login --name "${REGISTRY%%.*}"
           image="$REGISTRY/screenshots:review"
-          docker pull "$image"
+          docker pull --platform linux/amd64 "$image"
           docker cp "$(docker create "$image" none)":/shots ./shots
           gh release create "$TAG" --draft --title "$TAG" --notes "Screenshots to review" shots/*
