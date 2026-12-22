@@ -1,0 +1,90 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $backend := dict "root" . "component" "backend" }}
+{{- $frontend := dict "root" . "component" "frontend" }}
+{{- $db := dict "root" . "component" "db" }}
+# Everything is denied by default. The other policies open only the paths the app needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-default-deny
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-allow-dns
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-frontend
+spec:
+  podSelector:
+    matchLabels: {{- include "taskmanager.selector" $frontend | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
+      ports:
+        - port: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-backend
+spec:
+  podSelector:
+    matchLabels: {{- include "taskmanager.selector" $backend | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - {{ .Values.networkPolicy.ingressNamespace }}
+                  - {{ .Values.networkPolicy.monitoringNamespace }}
+      ports:
+        - port: http
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {{- include "taskmanager.selector" $db | nindent 14 }}
+      ports:
+        - port: postgres
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-db
+spec:
+  podSelector:
+    matchLabels: {{- include "taskmanager.selector" $db | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "taskmanager.selector" $backend | nindent 14 }}
+      ports:
+        - port: postgres
+{{- end }}

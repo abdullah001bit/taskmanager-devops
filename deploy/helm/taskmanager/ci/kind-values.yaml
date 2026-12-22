@@ -1,0 +1,4 @@
+# Used by the kind test in GitHub Actions. The images are loaded into the cluster.
+image:
+  tag: local
+  pullPolicy: Never

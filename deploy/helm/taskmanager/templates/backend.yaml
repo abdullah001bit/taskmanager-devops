@@ -1,0 +1,91 @@
+{{- $ctx := dict "root" . "component" "backend" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-backend
+  labels: {{- include "taskmanager.labels" $ctx | nindent 4 }}
+spec:
+  {{- if not .Values.backend.autoscaling.enabled }}
+  replicas: {{ .Values.backend.replicas }}
+  {{- end }}
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels: {{- include "taskmanager.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "taskmanager.labels" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "taskmanager.podSecurity" 10001 | nindent 8 }}
+      initContainers:
+        # Safe with several pods: the migrations take a PostgreSQL advisory lock.
+        - name: migrate
+          image: {{ include "taskmanager.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [alembic, upgrade, head]
+          env: {{- include "taskmanager.backendEnv" . | nindent 12 }}
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext: {{- include "taskmanager.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: backend
+          image: {{ include "taskmanager.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env: {{- include "taskmanager.backendEnv" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8000
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 4
+          lifecycle:
+            # Give the ingress time to stop sending requests before shutdown.
+            preStop:
+              sleep: { seconds: 5 }
+          resources: {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext: {{- include "taskmanager.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-backend
+  labels: {{- include "taskmanager.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "taskmanager.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- if .Values.backend.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}-backend
+  labels: {{- include "taskmanager.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Release.Name }}-backend
+  minReplicas: {{ .Values.backend.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.backend.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.backend.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

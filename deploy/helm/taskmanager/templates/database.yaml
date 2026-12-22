@@ -1,0 +1,82 @@
+{{- $ctx := dict "root" . "component" "db" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-db
+  labels: {{- include "taskmanager.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: {{ .Release.Name }}-db
+  replicas: 1
+  selector:
+    matchLabels: {{- include "taskmanager.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "taskmanager.selector" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # 70 is the postgres user in the Alpine image.
+      securityContext: {{- include "taskmanager.podSecurity" 70 | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ .Values.database.image }}
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.database.name | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.database.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          startupProbe:
+            exec: &ready
+              command: [sh, -c, 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            exec: *ready
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec: *ready
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.database.resources | nindent 12 }}
+          securityContext: {{- include "taskmanager.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.database.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.database.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-db
+  labels: {{- include "taskmanager.labels" $ctx | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "taskmanager.selector" $ctx | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

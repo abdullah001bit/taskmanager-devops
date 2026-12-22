@@ -1,0 +1,47 @@
+# One image tag for both images, because CI builds them from the same commit.
+image:
+  registry: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+ingress:
+  className: traefik
+  # Empty means the ingress matches any host name.
+  host: ""
+
+backend:
+  replicas: 1
+  logLevel: INFO
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+
+frontend:
+  replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 100m, memory: 64Mi }
+
+database:
+  image: postgres:18.7-alpine3.25
+  name: tasks
+  user: tasks
+  # Existing Secret with the key "password". The chart never creates it.
+  existingSecret: taskmanager-db
+  storage: 1Gi
+  # Empty uses the default storage class of the cluster.
+  storageClassName: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the pods through the ingress and to scrape metrics.
+  ingressNamespace: traefik
+  monitoringNamespace: monitoring
