@@ -35,7 +35,9 @@ jobs:
       - name: Skip commits that do not change the images
         id: changes
         run: |
-          current=$(sed -n 's/^  tag: "\(.*\)"$/\1/p' deploy/envs/dev.yaml)
+          # Read the tag from main, because dev may have moved since this commit was tested.
+          git fetch origin main
+          current=$(git show origin/main:deploy/envs/dev.yaml | sed -n 's/^  tag: "\(.*\)"$/\1/p')
           if git cat-file -e "$current^{commit}" 2>/dev/null &&
             git diff --quiet "$current" HEAD -- backend frontend; then
             echo "build=false" >> "$GITHUB_OUTPUT"
