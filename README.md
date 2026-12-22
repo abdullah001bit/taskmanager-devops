@@ -31,6 +31,8 @@ make clean   # stop and delete the data
 | `/ready`     | Readiness. Returns 503 when the database is down     |
 | `/metrics`   | Prometheus metrics. Not reachable through the frontend |
 
+The planned Azure setup is in [docs/architecture.md](docs/architecture.md).
+
 ## CI
 
 Every push to `main` and every pull request runs [`ci.yaml`](.github/workflows/ci.yaml):
