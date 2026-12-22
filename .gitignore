@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+# Node
+node_modules/
+dist/
+coverage/
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+# Local secrets and private notes
+.env
+INTERVIEW.md
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
