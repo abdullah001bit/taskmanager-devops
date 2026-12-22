@@ -10,7 +10,7 @@ ns=dev
 
 echo "--- Install the ingress controller and metrics-server"
 helm install traefik oci://ghcr.io/traefik/helm/traefik --version "$TRAEFIK_CHART_VERSION" \
-  --namespace traefik --create-namespace --set service.type=ClusterIP --wait --timeout 3m
+  --namespace traefik --create-namespace --set service.spec.type=ClusterIP --wait --timeout 3m
 kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/$METRICS_SERVER_VERSION/components.yaml"
 # kind kubelets use self-signed certificates.
 kubectl -n kube-system patch deployment metrics-server --type json \
