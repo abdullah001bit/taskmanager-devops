@@ -32,6 +32,10 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 256Mi }
             limits: { memory: 768Mi }
+        # The chart enables these targets by default, even in monolithic mode.
+        write: { replicas: 0 }
+        read: { replicas: 0 }
+        backend: { replicas: 0 }
         # One small instance needs no gateway, caches or self tests.
         gateway: { enabled: false }
         chunksCache: { enabled: false }
