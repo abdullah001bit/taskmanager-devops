@@ -1,6 +1,6 @@
 # Updated by the promote workflow with the tag that runs in dev.
 image:
-  tag: "e23aa8e910d8"
+  tag: "bee09854ccad"
 
 ingress:
   host: taskmanager-l4az3d.belgiumcentral.cloudapp.azure.com
