@@ -18,6 +18,7 @@ spec:
     metadata:
       labels: {{- include "taskmanager.labels" $ctx | nindent 8 }}
     spec:
+      serviceAccountName: {{ .Release.Name }}
       automountServiceAccountToken: false
       securityContext: {{- include "taskmanager.podSecurity" 10001 | nindent 8 }}
       initContainers:
@@ -55,6 +56,13 @@ spec:
               sleep: { seconds: 5 }
           resources: {{- toYaml .Values.backend.resources | nindent 12 }}
           securityContext: {{- include "taskmanager.containerSecurity" . | nindent 12 }}
+          {{- if .Values.keyVault.enabled }}
+          volumeMounts:
+            - { name: vault, mountPath: /mnt/vault, readOnly: true }
+          {{- end }}
+      {{- if .Values.keyVault.enabled }}
+      volumes: {{- include "taskmanager.vaultVolume" . | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -31,7 +31,7 @@ database:
   image: postgres:18.7-alpine3.25
   name: tasks
   user: tasks
-  # Existing Secret with the key "password". The chart never creates it.
+  # Secret with the key "password". Create it yourself, or enable keyVault below.
   existingSecret: taskmanager-db
   storage: 1Gi
   # Empty uses the default storage class of the cluster.
@@ -45,3 +45,12 @@ networkPolicy:
   # Namespaces allowed to reach the pods through the ingress and to scrape metrics.
   ingressNamespace: traefik
   monitoringNamespace: monitoring
+
+# Copies the database password from Azure Key Vault into database.existingSecret.
+# The service account signs in to Azure with workload identity.
+keyVault:
+  enabled: false
+  name: ""
+  tenantId: ""
+  clientId: ""
+  secretName: ""

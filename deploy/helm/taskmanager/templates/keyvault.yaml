@@ -1,0 +1,37 @@
+{{- $labels := include "taskmanager.labels" (dict "root" . "component" "identity") }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- $labels | nindent 4 }}
+  {{- if .Values.keyVault.enabled }}
+  annotations:
+    azure.workload.identity/client-id: {{ required "keyVault.clientId is required" .Values.keyVault.clientId | quote }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- if .Values.keyVault.enabled }}
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: {{ .Release.Name }}-db
+  labels: {{- $labels | nindent 4 }}
+spec:
+  provider: azure
+  parameters:
+    clientID: {{ .Values.keyVault.clientId | quote }}
+    tenantId: {{ required "keyVault.tenantId is required" .Values.keyVault.tenantId | quote }}
+    keyvaultName: {{ required "keyVault.name is required" .Values.keyVault.name | quote }}
+    objects: |
+      array:
+        - |
+          objectName: {{ required "keyVault.secretName is required" .Values.keyVault.secretName }}
+          objectType: secret
+  # The driver creates this Secret while a pod mounts the volume.
+  secretObjects:
+    - secretName: {{ .Values.database.existingSecret }}
+      type: Opaque
+      data:
+        - objectName: {{ .Values.keyVault.secretName }}
+          key: password
+{{- end }}

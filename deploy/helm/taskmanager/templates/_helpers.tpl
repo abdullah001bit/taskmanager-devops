@@ -47,3 +47,12 @@ capabilities:
 - name: APP_LOG_LEVEL
   value: {{ .Values.backend.logLevel | quote }}
 {{- end }}
+
+{{- define "taskmanager.vaultVolume" -}}
+- name: vault
+  csi:
+    driver: secrets-store.csi.k8s.io
+    readOnly: true
+    volumeAttributes:
+      secretProviderClass: {{ .Release.Name }}-db
+{{- end }}

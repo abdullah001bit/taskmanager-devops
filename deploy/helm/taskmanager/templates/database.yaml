@@ -13,6 +13,7 @@ spec:
     metadata:
       labels: {{- include "taskmanager.selector" $ctx | nindent 8 }}
     spec:
+      serviceAccountName: {{ .Release.Name }}
       automountServiceAccountToken: false
       # 70 is the postgres user in the Alpine image.
       securityContext: {{- include "taskmanager.podSecurity" 70 | nindent 8 }}
@@ -51,11 +52,17 @@ spec:
             - { name: data, mountPath: /var/lib/postgresql }
             - { name: run, mountPath: /var/run/postgresql }
             - { name: tmp, mountPath: /tmp }
+            {{- if .Values.keyVault.enabled }}
+            - { name: vault, mountPath: /mnt/vault, readOnly: true }
+            {{- end }}
       volumes:
         - name: run
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        {{- if .Values.keyVault.enabled }}
+        {{- include "taskmanager.vaultVolume" . | nindent 8 }}
+        {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data
