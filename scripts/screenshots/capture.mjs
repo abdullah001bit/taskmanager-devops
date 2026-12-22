@@ -29,12 +29,12 @@ async function grafana(page, path) {
   await page.goto(`${GRAFANA}${path}`)
 }
 
-// Replays a recorded terminal session (made with `script`) in xterm.js.
+// Shows saved command output, with its colours, in an xterm.js terminal.
 async function terminal(page, recording) {
   await page.setContent('<body style="margin:0;padding:16px;background:#000"><div id="terminal"></div>')
   await page.addStyleTag({ path: 'node_modules/@xterm/xterm/css/xterm.css' })
   await page.addScriptTag({ path: 'node_modules/@xterm/xterm/lib/xterm.js' })
-  const output = (await readFile(recording, 'utf8')).replace(/^Script (started|done).*\n?/gm, '')
+  const output = await readFile(recording, 'utf8')
   await page.evaluate((text) => {
     const view = new window.Terminal({ cols: 150, rows: 40, fontSize: 20, convertEol: true })
     view.open(document.getElementById('terminal'))
