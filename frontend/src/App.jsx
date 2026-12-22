@@ -8,11 +8,16 @@ const COLUMNS = [
   { status: 'done', label: 'Done' },
 ]
 
+const formatDate = (value) => new Date(value).toLocaleDateString('en-GB', { dateStyle: 'medium' })
+
 function TaskCard({ task, onMove, onDelete }) {
   return (
     <li className="card">
       <h3>{task.title}</h3>
       {task.description && <p>{task.description}</p>}
+      <p>
+        Added <time dateTime={task.created_at}>{formatDate(task.created_at)}</time>
+      </p>
       <div className="card-actions">
         <select
           aria-label={`Status of ${task.title}`}

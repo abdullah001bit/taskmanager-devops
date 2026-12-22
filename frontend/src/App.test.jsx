@@ -9,7 +9,7 @@ let failWrites
 
 beforeEach(() => {
   failWrites = false
-  tasks = [{ id: 1, title: 'Write chart', description: '', status: 'todo' }]
+  tasks = [{ id: 1, title: 'Write chart', description: '', status: 'todo', created_at: '2026-01-15T12:00:00Z' }]
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path, { method = 'GET', body } = {}) => {
@@ -18,7 +18,7 @@ beforeEach(() => {
       if (failWrites) return new Response('', { status: 500 })
       if (method === 'DELETE') return new Response(null, { status: 204 })
       const sent = JSON.parse(body)
-      return Response.json(method === 'POST' ? { id: 2, status: 'todo', ...sent } : { ...tasks[0], ...sent })
+      return Response.json(method === 'POST' ? { ...tasks[0], id: 2, ...sent } : { ...tasks[0], ...sent })
     }),
   )
 })
@@ -29,6 +29,7 @@ test('shows tasks in their column and the running version', async () => {
   render(<App />)
   await screen.findByText('Write chart')
   expect(column('To do').getByText('Write chart')).toBeInTheDocument()
+  expect(screen.getByText('15 Jan 2026')).toBeInTheDocument()
   expect(screen.getByText('Version 1.2.3')).toBeInTheDocument()
 })
 
