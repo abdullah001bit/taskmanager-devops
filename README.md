@@ -1,14 +1,22 @@
 # Task Manager on AKS
 
-A small task manager used to practise a full DevOps workflow: containers, CI, and (in
-progress) Terraform, Helm, Argo CD and monitoring on Azure Kubernetes Service.
+A small task manager with a complete delivery pipeline around it: containers, CI, Terraform,
+GitOps with Argo CD, monitoring, and a practised failure and recovery on Azure Kubernetes Service.
 
-| Part     | Technology                   |
-| -------- | ---------------------------- |
-| Frontend | React, served by nginx       |
-| Backend  | Python, FastAPI, SQLAlchemy  |
-| Database | PostgreSQL                   |
-| CI       | GitHub Actions               |
+It is a personal learning project. The app is simple on purpose, so the focus stays on how it
+is built, deployed and operated.
+
+![The app running on AKS](docs/screenshots/01-app-running.png)
+
+| Part           | Technology                                                    |
+| -------------- | ------------------------------------------------------------- |
+| App            | React on nginx, FastAPI, PostgreSQL                           |
+| CI             | GitHub Actions, Trivy, Gitleaks, Hadolint                     |
+| Images         | Multi-stage, non-root, stored in Azure Container Registry     |
+| Infrastructure | Terraform, state in Azure Storage                             |
+| Deployment     | Helm chart, Argo CD, one namespace each for dev and prod      |
+| Secrets        | Azure Key Vault, read with workload identity                  |
+| Monitoring     | Prometheus, Grafana, Alertmanager, Loki, Grafana Alloy        |
 
 ## Run it locally
 
@@ -21,24 +29,63 @@ make down    # stop and keep the data
 make clean   # stop and delete the data
 ```
 
-## Backend endpoints
+| Path         | Purpose                                                |
+| ------------ | ------------------------------------------------------ |
+| `/api/tasks` | Create, list, update and delete tasks                  |
+| `/api/docs`  | OpenAPI documentation                                  |
+| `/health`    | Liveness. Does not touch the database                  |
+| `/ready`     | Readiness. Returns 503 when the database is down       |
+| `/metrics`   | Prometheus metrics. Not reachable from outside         |
 
-| Path         | Purpose                                              |
-| ------------ | ---------------------------------------------------- |
-| `/api/tasks` | Create, list, update and delete tasks                |
-| `/api/docs`  | OpenAPI documentation                                |
-| `/health`    | Liveness. Does not touch the database                |
-| `/ready`     | Readiness. Returns 503 when the database is down     |
-| `/metrics`   | Prometheus metrics. Not reachable through the frontend |
+## How a change reaches production
 
-The planned Azure setup is in [docs/architecture.md](docs/architecture.md).
+```mermaid
+flowchart LR
+  push[Push to main] --> ci[CI: tests, scans, kind]
+  ci --> release[Build, scan and push images]
+  release -->|commits the new tag| dev[Argo CD deploys dev]
+  dev -->|promote workflow| prod[Manual sync to prod]
+  prod -.->|rollback| previous[Previous version]
+```
 
-## CI
+1. [`ci.yaml`](.github/workflows/ci.yaml) runs the unit tests against a real PostgreSQL, scans
+   the code, configuration and images, and installs the Helm chart on a kind cluster.
+2. [`release.yaml`](.github/workflows/release.yaml) signs in to Azure with OIDC, pushes the images
+   and commits the new tag to `deploy/envs/dev.yaml`. Argo CD does the rest.
+3. [`promote.yaml`](.github/workflows/promote.yaml) copies the tag from dev to prod. Prod waits for
+   a manual sync, so it can also be rolled back.
 
-Every push to `main` and every pull request runs [`ci.yaml`](.github/workflows/ci.yaml):
+The full diagram and the limits of the subscription are in [docs/architecture.md](docs/architecture.md).
 
-1. Backend: Ruff, then pytest against a real PostgreSQL, then a check for missing migrations.
-2. Frontend: ESLint, Vitest and a production build.
-3. Security: Gitleaks on the full Git history, Trivy on configuration, Hadolint on Dockerfiles.
-4. Images: start the Compose stack, run the smoke test, check for non-root users, and scan
-   the images with Trivy. A fixable HIGH or CRITICAL finding fails the build.
+## Technical decisions
+
+| Decision | Why |
+| -------- | --- |
+| Managed identity with a federated credential for GitHub | No Azure secret is stored in GitHub, and the university tenant does not allow app registrations. |
+| Argo CD deploys, not the pipeline | The cluster pulls its state from Git. The pipeline has no access to the cluster, and Git shows what runs where. |
+| dev syncs by itself, prod by hand | Changes are tested in dev first. Argo CD can only roll back an app that does not sync by itself. |
+| dev and prod as namespaces | A second cluster does not fit the 6 vCPU limit or the budget. Real production should have its own cluster. |
+| PostgreSQL in the cluster | Cheap, and good practice for volumes, backups and network policies. A managed database is the better choice for real data. |
+| Same tag for both images | They are built from the same commit, so one value describes a release. |
+| Loki in single-binary mode | One small pod is enough for this amount of logs. |
+| HTTP only | The environment lived for a short time and held no real data. A longer-lived one needs a certificate. |
+
+### Security
+
+- The images run as non-root users with a read-only file system and no Linux capabilities.
+- Network policies let only the backend reach the database, and only Prometheus read the metrics.
+- Terraform generates the database passwords as ephemeral values and writes them to Key Vault, so
+  they never enter the state file, Git or the logs.
+- AKS uses Entra ID with Azure RBAC, and local cluster accounts are off.
+- GitHub Actions are pinned to a commit and tools to a version and digest.
+- Two Trivy findings are accepted, with the reason next to the code: the AKS API and the Key Vault
+  have no IP allow list, because Azure Cloud Shell has no fixed address. Both still need an Entra ID sign-in.
+
+## Problems and solutions
+
+| Problem | Cause | Solution |
+| ------- | ----- | -------- |
+| Trivy failed the images with HIGH findings | Old libraries bundled with pip, and an outdated BusyBox package | Removed pip from the runtime image and upgraded the Alpine packages during the build |
+| The first requests on kind returned 503 | The pods were ready before Traefik had seen them | The test waits for the routes before it starts |
+| Loki did not render in Argo CD | The chart enables its scalable components even in single-binary mode | Set those replica counts to 0 |
+| A release run failed with "nothing to commit" | It compared with the tag in its own commit, not with the tag in `main` | It reads the current tag from `main` |
