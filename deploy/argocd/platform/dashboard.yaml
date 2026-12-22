@@ -301,7 +301,7 @@ data:
                 "type": "loki",
                 "uid": "loki"
               },
-              "expr": "{namespace=\"$namespace\", container=\"backend\"}"
+              "expr": "{namespace=\"$namespace\", container=\"backend\"} | json | line_format \"{{.method}} {{.path}} {{.status}} {{.duration_ms}}ms\""
             }
           ]
         }

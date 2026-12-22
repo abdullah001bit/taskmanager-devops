@@ -49,6 +49,12 @@ kubectl -n "$ns" rollout status statefulset/taskmanager-db --timeout 2m
 kubectl -n "$ns" wait --for=condition=Ready pod -l app.kubernetes.io/component=backend --timeout 1m
 curl -fsS --retry 10 --retry-delay 2 --retry-all-errors "http://localhost:8081/api/tasks/$id" | jq -e '.title == "keep me"'
 
+echo "--- A backup brings back deleted data"
+./scripts/backup-db.sh "$ns" /tmp/taskmanager.dump
+curl -fsS -X DELETE "http://localhost:8081/api/tasks/$id"
+./scripts/restore-db.sh "$ns" /tmp/taskmanager.dump
+curl -fsS "http://localhost:8081/api/tasks/$id" | jq -e '.title == "keep me"'
+
 echo "--- The autoscaler can read CPU metrics"
 kubectl -n "$ns" wait --for=condition=ScalingActive hpa/taskmanager-backend --timeout 3m
 kubectl -n "$ns" get hpa

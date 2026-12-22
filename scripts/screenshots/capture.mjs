@@ -5,6 +5,10 @@ const { APP_URL, ARGOCD_PASSWORD, GRAFANA_PASSWORD } = process.env
 const ARGOCD = 'https://argocd-server.argocd'
 const GRAFANA = 'http://monitoring-grafana.monitoring'
 
+// One readable line per request instead of the raw JSON.
+const LOG_QUERY =
+  '{namespace="prod", container="backend"} | json | line_format "{{.method}} {{.path}} {{.status}} {{.duration_ms}}ms"'
+
 async function argocd(page, path) {
   await page.goto(`${ARGOCD}/login`)
   await page.locator('input[name="username"]').fill('admin')
@@ -40,13 +44,15 @@ const shots = {
             a: {
               datasource: 'loki',
               queries: [
-                { refId: 'A', datasource: { type: 'loki', uid: 'loki' }, expr: '{namespace="prod", container="backend"} | json' },
+                { refId: 'A', datasource: { type: 'loki', uid: 'loki' }, expr: LOG_QUERY },
               ],
               range: { from: 'now-15m', to: 'now' },
             },
           }),
         ),
     ),
+  '13-hpa-scaling': (page) =>
+    grafana(page, '/d/taskmanager/task-manager?var-namespace=prod&from=now-15m&to=now&kiosk&viewPanel=6'),
   '12-alert-firing': (page) => grafana(page, '/alerting/list?search=state:firing%20TaskManager'),
 }
 
