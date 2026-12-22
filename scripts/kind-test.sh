@@ -26,7 +26,10 @@ kubectl -n "$ns" get pods
 echo "--- Smoke test through the ingress"
 kubectl -n traefik port-forward service/traefik 8081:80 >/dev/null &
 trap 'kill %1' EXIT
-curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8081/
+# A pod can be ready a moment before the ingress controller knows about it.
+for path in / /api/version; do
+  curl --fail --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://localhost:8081$path"
+done
 ./scripts/smoke-test.sh http://localhost:8081
 if curl --fail --silent http://localhost:8081/metrics | grep -q http_requests_total; then
   echo "metrics must not be reachable through the ingress" >&2; exit 1
